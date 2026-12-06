@@ -13,12 +13,9 @@ local UIS = game:GetService("UserInputService")
 local CoreGui = game:GetService("CoreGui")
 local TeleportService = game:GetService("TeleportService")
 local HttpService = game:GetService("HttpService")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local player = Players.LocalPlayer
 local mouse = player:GetMouse()
-
-local SCRIPT_URL = "https://raw.githubusercontent.com/selectur/Secretball/refs/heads/main/main.lua"
 
 -- สถานะฟีเจอร์ (อิมและการยิงแบบไฟล์ต้นฉบับ + แก้จังหวะคลิกให้เสถียร)
 local aimLock = true
@@ -67,14 +64,10 @@ local wasNoclip = false
 local serverHopping = false
 local lastHopAttempt = 0
 
-local targetMapSearch = "NONE" -- "NONE", "ASCENT", "SPLIT", "LOTUS", "BIND"
-local isSearchingMap = false
-
 local currentLockedPlayer = nil
 
 local refreshAimPartButtons
 local refreshTpTargetLabel
-local startMapServerHop
 
 -- Drawing FOV Circle (ถ้า Executor รองรับ)
 local fovCircle
@@ -208,16 +201,6 @@ local function hopServerNow()
 	lastHopAttempt = os.clock()
 	serverHopping = true
 
-	if targetMapSearch ~= "NONE" and type(queue_on_teleport) == "function" then
-		pcall(function()
-			queue_on_teleport(string.format([[
-				repeat task.wait() until game:IsLoaded()
-				_G.AUTO_FIND_MAP = %q
-				loadstring(game:HttpGet(%q))()
-			]], targetMapSearch, SCRIPT_URL))
-		end)
-	end
-
 	task.spawn(function()
 		local placeId = game.PlaceId
 		local currentJobId = game.JobId
@@ -266,67 +249,6 @@ local function hopServerNow()
 
 		task.wait(4)
 		serverHopping = false
-	end)
-end
-
-local function isCurrentMapMatch(targetName)
-	if not targetName or targetName == "NONE" then
-		return true
-	end
-	local searchKey = string.upper(targetName)
-
-	local pGui = player:FindFirstChildOfClass("PlayerGui")
-	if pGui then
-		for _, obj in ipairs(pGui:GetDescendants()) do
-			if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and obj.Visible then
-				if _G.SECRET_HUB_GUI and obj:IsDescendantOf(_G.SECRET_HUB_GUI) then
-					continue
-				end
-				if string.find(string.upper(obj.Text), searchKey, 1, true) then
-					return true
-				end
-			end
-		end
-	end
-
-	for _, container in ipairs({ workspace, ReplicatedStorage }) do
-		for _, child in ipairs(container:GetChildren()) do
-			if string.find(string.upper(child.Name), searchKey, 1, true) then
-				return true
-			end
-		end
-	end
-
-	return false
-end
-
-startMapServerHop = function(mapName)
-	targetMapSearch = mapName
-	if mapName == "NONE" then
-		isSearchingMap = false
-		return
-	end
-
-	if isSearchingMap then
-		return
-	end
-	isSearchingMap = true
-
-	task.spawn(function()
-		task.wait(2.5)
-
-		if targetMapSearch == "NONE" then
-			isSearchingMap = false
-			return
-		end
-
-		if isCurrentMapMatch(targetMapSearch) then
-			isSearchingMap = false
-			targetMapSearch = "NONE"
-		else
-			isSearchingMap = false
-			hopServerNow()
-		end
 	end)
 end
 
@@ -822,7 +744,7 @@ subTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 subTitleLabel.TextColor3 = THEME.textMuted
 subTitleLabel.Font = Enum.Font.GothamMedium
 subTitleLabel.TextSize = 11
-subTitleLabel.Text = "v3.1  •  [K] TP Behind  |  [L] Kill Loop 1 รอบ"
+subTitleLabel.Text = "v3.2  •  [K] TP Behind  |  [L] Kill Loop 1 รอบ"
 subTitleLabel.Parent = topBar
 
 local closeBtn = Instance.new("TextButton")
@@ -1108,7 +1030,7 @@ infoBox.Font = Enum.Font.Gotham
 infoBox.TextSize = 12
 infoBox.TextWrapped = true
 infoBox.TextXAlignment = Enum.TextXAlignment.Left
-infoBox.Text = "  • [K] TP หลังผู้เล่นที่เลือก/ใกล้สุด   |   [L] Kill Loop 1 รอบแล้วกลับจุดเดิม\n  • หาเซิร์ฟเวอร์ตามชื่อแมพ (ASCENT / SPLIT / LOTUS / BIND) ในแท็บ Settings\n  • Smoothness เริ่มต้น 0  |  WalkSpeed 1 - 100\n  • กด RightShift เพื่อซ่อน/เปิดเมนู"
+infoBox.Text = "  • [K] TP หลังผู้เล่นที่เลือก/ใกล้สุด   |   [L] Kill Loop 1 รอบแล้วกลับจุดเดิม\n  • ค่าอิมและจังหวะยิงเสถียร พร้อมเลือกเป้า TP ได้\n  • Smoothness เริ่มต้น 0  |  WalkSpeed 1 - 100\n  • กด RightShift เพื่อซ่อน/เปิดเมนู"
 infoBox.Parent = mainPage
 
 local infoCorner = Instance.new("UICorner")
@@ -1440,26 +1362,6 @@ addToggle(movePage, "Noclip", noclip, function(v)
 end)
 
 -- เนื้อหาแท็บ Settings
-addSectionHeader(settingsPage, "Map Server Finder")
-
-local mapOptions = { "NONE", "ASCENT", "SPLIT", "LOTUS", "BIND" }
-local currentMapIdx = 1
-
-local mapSelectBtn = addActionButton(settingsPage, "Find Map Server: OFF", THEME.bgControl, function(btn)
-	currentMapIdx = (currentMapIdx % #mapOptions) + 1
-	local chosenMap = mapOptions[currentMapIdx]
-
-	if chosenMap == "NONE" then
-		btn.Text = "Find Map Server: OFF"
-		btn.BackgroundColor3 = THEME.bgControl
-		startMapServerHop("NONE")
-	else
-		btn.Text = "Searching Map: " .. chosenMap .. " (Click to Change)"
-		btn.BackgroundColor3 = THEME.bgActive
-		startMapServerHop(chosenMap)
-	end
-end)
-
 addSectionHeader(settingsPage, "Server & Character")
 addActionButton(settingsPage, "Server Hop Now", THEME.bgAction, function()
 	hopServerNow()
@@ -1690,18 +1592,3 @@ RunService.Heartbeat:Connect(function()
 		humanoid.PlatformStand = false
 	end
 end)
-
--- ทำงานต่ออัตโนมัติเมื่อวาร์ปข้ามเซิร์ฟเวอร์ด้วย _G.AUTO_FIND_MAP
-if _G.AUTO_FIND_MAP and _G.AUTO_FIND_MAP ~= "NONE" then
-	local savedMap = string.upper(tostring(_G.AUTO_FIND_MAP))
-	_G.AUTO_FIND_MAP = nil
-	for idx, opt in ipairs(mapOptions) do
-		if opt == savedMap then
-			currentMapIdx = idx
-			mapSelectBtn.Text = "Searching Map: " .. savedMap .. " (Click to Change)"
-			mapSelectBtn.BackgroundColor3 = THEME.bgActive
-			break
-		end
-	end
-	startMapServerHop(savedMap)
-end
