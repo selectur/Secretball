@@ -1,81 +1,52 @@
--- การตั้งค่าพื้นฐาน (ปรับแก้ให้ตรงกับโครงสร้างของเกม)
-local CHEST_FOLDER_NAME = "Chests" -- โฟลเดอร์ที่เก็บ Chest ใน Workspace
-local COLLECT_DELAY = 0.25        -- หน่วงเวลา (วินาที) ต่อการเก็บ 1 กล่อง
-local MAX_DISTANCE = 15           -- ระยะห่างสูงสุดในการกดเก็บ
-local AUTO_ENABLED = true         -- เปิด/ปิด การทำงาน
+-- สคริปต์ Auto Collect Chest สำหรับ Blox Fruits
+getgenv().AutoChest = true -- เปลี่ยนเป็น false เพื่อหยุดทำงาน
 
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
 
-local function getCharacterRoot()
-	local character = player.Character or player.CharacterAdded:Wait()
-	return character:WaitForChild("HumanoidRootPart")
+local function getRoot()
+	local char = player.Character or player.CharacterAdded:Wait()
+	return char:WaitForChild("HumanoidRootPart")
 end
 
-local function isValidChest(chest)
-	if not chest or not chest.Parent then
-		return false
-	end
-	-- ตัวอย่าง: เช็กว่า Chest ยังเปิดไม่เสร็จหรือยังมี Prompt / ClickDetector
-	return true
-end
-
-local function interactWithChest(chest)
-	local root = getCharacterRoot()
-	local targetPart = chest:IsA("BasePart") and chest or chest:FindFirstChildWhichIsA("BasePart", true)
-	if not targetPart then
-		return
-	end
-
-	-- เดิน/วาร์ปไปยังตำแหน่งใกล้กล่อง (ปรับตามกติกาและระบบของเกม)
-	local distance = (targetPart.Position - root.Position).Magnitude
-	if distance > MAX_DISTANCE then
-		root.CFrame = targetPart.CFrame * CFrame.new(0, 0, 3)
-		task.wait(0.15)
-	end
-
-	-- ตัวอย่างการกด ProximityPrompt หากมี
-	local prompt = chest:FindFirstChildWhichIsA("ProximityPrompt", true)
-	if prompt and prompt.Enabled then
-		fireproximityprompt(prompt)
-		return
-	end
-
-	-- ตัวอย่างการกด ClickDetector หากมี
-	local clickDetector = chest:FindFirstChildWhichIsA("ClickDetector", true)
-	if clickDetector then
-		fireclickdetector(clickDetector)
-		return
-	end
-end
-
-local function collectAllChests()
-	local chestFolder = workspace:FindFirstChild(CHEST_FOLDER_NAME)
-	if not chestFolder then
-		warn("ไม่พบโฟลเดอร์:", CHEST_FOLDER_NAME)
-		return
-	end
-
-	for _, chest in ipairs(chestFolder:GetChildren()) do
-		if not AUTO_ENABLED then
-			break
-		end
-
-		if isValidChest(chest) then
-			pcall(function()
-				interactWithChest(chest)
-			end)
-			task.wait(COLLECT_DELAY)
+-- ค้นหากล่องสมบัติทั้งหมดใน Workspace
+local function getChests()
+	local chests = {}
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if obj:IsA("BasePart") and (obj.Name == "Chest1" or obj.Name == "Chest2" or obj.Name == "Chest3" or string.find(obj.Name, "Chest")) then
+			-- เช็กว่ากล่องยังมองเห็นได้อยู่ (ยังไม่ถูกเก็บไป)
+			if obj.Transparency < 1 and obj.CanTouch then
+				table.insert(chests, obj)
+			end
 		end
 	end
+	return chests
 end
 
--- ลูปทำงานหลัก
 task.spawn(function()
-	while true do
-		if AUTO_ENABLED then
-			collectAllChests()
+	while getgenv().AutoChest do
+		local chests = getChests()
+		
+		if #chests > 0 then
+			local root = getRoot()
+			for _, chest in ipairs(chests) do
+				if not getgenv().AutoChest then break end
+				if chest and chest.Parent and chest.Transparency < 1 then
+					pcall(function()
+						-- วาร์ปตัวละครไปแตะกล่อง
+						root.CFrame = chest.CFrame
+						-- จำลองการชน (Touch) เพื่อให้เก็บได้ไวขึ้น
+						if firetouchinterest then
+							firetouchinterest(root, chest, 0)
+							task.wait()
+							firetouchinterest(root, chest, 1)
+						end
+					end)
+					task.wait(0.2) -- หน่วงเวลาเล็กน้อยลดโอกาสหลุด/เด้ง
+				end
+			end
 		end
-		task.wait(1)
+		
+		task.wait(0.5)
 	end
 end)
