@@ -1,8 +1,7 @@
-getgenv().AutoChest = true
-getgenv().TweenSpeed = 250 -- ความเร็วในการเคลื่อนที่ (ถ้าวาร์ปแล้วไม่เก็บ ลองลดค่านี้ลง เช่น 150-200)
+-- สคริปต์ TP เก็บกล่อง (Blox Fruits)
+getgenv().AutoChest = true -- เปลี่ยนเป็น false เพื่อหยุด
 
 local Players = game:GetService("Players")
-local TweenService = game:GetService("TweenService")
 local player = Players.LocalPlayer
 
 local function getRoot()
@@ -10,77 +9,52 @@ local function getRoot()
 	return char:WaitForChild("HumanoidRootPart")
 end
 
--- ดึง Part หลักของกล่อง ไม่ว่าจะเป็น BasePart หรือ Model
-local function getChestPart(obj)
-	if obj:IsA("BasePart") then
-		return obj
-	elseif obj:IsA("Model") then
-		return obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart", true)
-	end
-	return nil
-end
-
-local function isChestCandidate(obj)
-	local nameLower = string.lower(obj.Name)
-	if string.find(nameLower, "chest") then
-		local part = getChestPart(obj)
-		if part and part.Parent and part.Transparency < 1 then
-			return part
+-- ค้นหากล่องที่ยังไม่ถูกเก็บและเรียงจากใกล้ไปไกล
+local function getSortedChests(rootPos)
+	local chests = {}
+	for _, v in ipairs(workspace:GetDescendants()) do
+		if v:IsA("BasePart") and (v.Name == "Chest1" or v.Name == "Chest2" or v.Name == "Chest3" or string.find(v.Name, "Chest")) then
+			if v.Parent and v.Transparency < 1 then
+				local dist = (v.Position - rootPos).Magnitude
+				table.insert(chests, {part = v, distance = dist})
+			end
 		end
 	end
-	return nil
-end
 
-local function findAllChests()
-	local found = {}
-	for _, obj in ipairs(workspace:GetDescendants()) do
-		local part = isChestCandidate(obj)
-		if part then
-			table.insert(found, part)
-		end
-	end
-	return found
-end
+	table.sort(chests, function(a, b)
+		return a.distance < b.distance
+	end)
 
-local function moveToPart(root, targetPart)
-	if not root or not root.Parent or not targetPart or not targetPart.Parent then
-		return
-	end
-
-	-- วิธีที่ 1: วาร์ปตรงๆ + ยิง touch
-	root.CFrame = targetPart.CFrame * CFrame.new(0, 1.5, 0)
-	if firetouchinterest then
-		pcall(function()
-			firetouchinterest(root, targetPart, 0)
-			task.wait(0.05)
-			firetouchinterest(root, targetPart, 1)
-		end)
-	end
+	return chests
 end
 
 task.spawn(function()
-	print("[AutoChest] เริ่มทำงาน...")
 	while getgenv().AutoChest do
 		local ok, err = pcall(function()
 			local root = getRoot()
-			local chests = findAllChests()
-			print("[AutoChest] เจอกล่องทั้งหมด:", #chests)
+			local chests = getSortedChests(root.Position)
 
-			for _, chestPart in ipairs(chests) do
-				if not getgenv().AutoChest then break end
-				if chestPart and chestPart.Parent and chestPart.Transparency < 1 then
-					print("[AutoChest] กำลังไปที่:", chestPart:GetFullName())
-					moveToPart(root, chestPart)
-					task.wait(0.35)
+			if #chests > 0 then
+				-- เก็บใบที่ใกล้ที่สุดทีละใบ แล้วสแกนใหม่
+				local target = chests[1].part
+				if target and target.Parent and target.Transparency < 1 then
+					-- ย้ำตำแหน่งสั้นๆ เพื่อให้ตัวละครแตะกล่องชัวร์ๆ
+					for _ = 1, 4 do
+						if not getgenv().AutoChest or not target.Parent or target.Transparency >= 1 then
+							break
+						end
+						root.CFrame = target.CFrame
+						root.AssemblyLinearVelocity = Vector3.zero
+						if firetouchinterest then
+							firetouchinterest(root, target, 0)
+							firetouchinterest(root, target, 1)
+						end
+						task.wait(0.06)
+					end
 				end
 			end
 		end)
 
-		if not ok then
-			warn("[AutoChest] Error:", err)
-		end
-
-		task.wait(0.8)
+		task.wait(0.15)
 	end
-	print("[AutoChest] หยุดทำงานแล้ว")
 end)
