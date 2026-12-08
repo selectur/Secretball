@@ -5,230 +5,134 @@ local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
-local oldGui = playerGui:FindFirstChild("SaimaiCombatUI")
-if oldGui then
-	oldGui:Destroy()
+if playerGui:FindFirstChild("SaimaiCombatUI") then
+	playerGui.SaimaiCombatUI:Destroy()
 end
 
 local states = {
 	CritHitbox = false,
-	GodMode = false,
-	FreeMouse = true,
-	Minimized = false
+	GodMode = false
 }
 
--- ฟังก์ชันบังคับเปิด/ปลดล็อกเมาส์
-local function setFreeMouse(enable)
-	states.FreeMouse = enable
+local function unlockMouse()
 	pcall(function()
-		UserInputService.MouseBehavior = enable and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
-		UserInputService.MouseIconEnabled = enable
+		UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		UserInputService.MouseIconEnabled = true
 	end)
 end
 
-setFreeMouse(true)
+unlockMouse()
 
--- รักษาเมาส์ไม่ให้โดนเกมล็อกกลับตอนกำลังเปิดเมนู
-local mouseGuardConn
-mouseGuardConn = RunService.RenderStepped:Connect(function()
-	if states.FreeMouse and not states.Minimized then
-		if UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then
-			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-		end
-		if not UserInputService.MouseIconEnabled then
-			UserInputService.MouseIconEnabled = true
-		end
-	end
-end)
+local gui = Instance.new("ScreenGui")
+gui.Name = "SaimaiCombatUI"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 1000000
+gui.Parent = playerGui
 
-local screenGui = Instance.new("ScreenGui")
-screenGui.Name = "SaimaiCombatUI"
-screenGui.ResetOnSpawn = false
-screenGui.IgnoreGuiInset = true
-screenGui.DisplayOrder = 999999
-screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Global
-screenGui.Parent = playerGui
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 255, 0, 165)
+frame.Position = UDim2.new(0.08, 0, 0.35, 0)
+frame.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+frame.Parent = gui
 
-local mainFrame = Instance.new("Frame")
-mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 265, 0, 215)
-mainFrame.Position = UDim2.new(0.08, 0, 0.32, 0)
-mainFrame.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
-mainFrame.BorderSizePixel = 0
-mainFrame.Active = true
-mainFrame.Draggable = true
-mainFrame.ZIndex = 100
-mainFrame.Parent = screenGui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
 
-local mainCorner = Instance.new("UICorner")
-mainCorner.CornerRadius = UDim.new(0, 10)
-mainCorner.Parent = mainFrame
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 36)
+title.BackgroundColor3 = Color3.fromRGB(40, 40, 52)
+title.Text = "Saimai Combat UI (J = เมาส์)"
+title.TextColor3 = Color3.fromRGB(255, 255, 255)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 13
+title.Parent = frame
 
-local topBar = Instance.new("Frame")
-topBar.Size = UDim2.new(1, 0, 0, 38)
-topBar.BackgroundColor3 = Color3.fromRGB(38, 38, 48)
-topBar.BorderSizePixel = 0
-topBar.ZIndex = 101
-topBar.Parent = mainFrame
+Instance.new("UICorner", title).CornerRadius = UDim.new(0, 10)
 
-local topCorner = Instance.new("UICorner")
-topCorner.CornerRadius = UDim.new(0, 10)
-topCorner.Parent = topBar
+local setters = {}
 
-local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -55, 1, 0)
-titleLabel.Position = UDim2.new(0, 12, 0, 0)
-titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "Saimai UI (F1 = เมาส์)"
-titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-titleLabel.Font = Enum.Font.GothamBold
-titleLabel.TextSize = 13
-titleLabel.ZIndex = 102
-titleLabel.Parent = topBar
+local function makeToggle(label, y, key, fn)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(0.88, 0, 0, 44)
+	btn.Position = UDim2.new(0.06, 0, 0, y)
+	btn.BackgroundColor3 = Color3.fromRGB(55, 55, 70)
+	btn.Text = label .. " : OFF"
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Font = Enum.Font.GothamBold
+	btn.TextSize = 13
+	btn.AutoButtonColor = false
+	btn.Active = true
+	btn.Parent = frame
 
-local minBtn = Instance.new("TextButton")
-minBtn.Size = UDim2.new(0, 36, 0, 26)
-minBtn.Position = UDim2.new(1, -44, 0.5, -13)
-minBtn.BackgroundColor3 = Color3.fromRGB(65, 65, 80)
-minBtn.Text = "-"
-minBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-minBtn.Font = Enum.Font.GothamBold
-minBtn.TextSize = 16
-minBtn.ZIndex = 103
-minBtn.Parent = topBar
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
 
-local minCorner = Instance.new("UICorner")
-minCorner.CornerRadius = UDim.new(0, 6)
-minCorner.Parent = minBtn
-
-local contentFrame = Instance.new("Frame")
-contentFrame.Name = "Content"
-contentFrame.Size = UDim2.new(1, 0, 1, -38)
-contentFrame.Position = UDim2.new(0, 0, 0, 38)
-contentFrame.BackgroundTransparency = 1
-contentFrame.ZIndex = 101
-contentFrame.Parent = mainFrame
-
-minBtn.Activated:Connect(function()
-	states.Minimized = not states.Minimized
-	contentFrame.Visible = not states.Minimized
-	minBtn.Text = states.Minimized and "+" or "-"
-	mainFrame.Size = states.Minimized and UDim2.new(0, 265, 0, 38) or UDim2.new(0, 265, 0, 215)
-	if states.Minimized then
-		setFreeMouse(false)
-	else
-		setFreeMouse(true)
-	end
-end)
-
-local buttonSetters = {}
-
-local function makeButton(labelText, yOffset, stateKey, onToggle)
-	local button = Instance.new("TextButton")
-	button.Size = UDim2.new(0.88, 0, 0, 42)
-	button.Position = UDim2.new(0.06, 0, 0, yOffset)
-	button.BackgroundColor3 = Color3.fromRGB(52, 52, 66)
-	button.Text = labelText .. " : OFF"
-	button.TextColor3 = Color3.fromRGB(240, 240, 240)
-	button.Font = Enum.Font.GothamSemibold
-	button.TextSize = 13
-	button.AutoButtonColor = true
-	button.Active = true
-	button.ZIndex = 105
-	button.Parent = contentFrame
-
-	local btnCorner = Instance.new("UICorner")
-	btnCorner.CornerRadius = UDim.new(0, 8)
-	btnCorner.Parent = button
-
-	local function applyState(newVal)
-		states[stateKey] = newVal
-		button.Text = labelText .. (newVal and " : ON" or " : OFF")
-		button.BackgroundColor3 = newVal and Color3.fromRGB(40, 160, 95) or Color3.fromRGB(52, 52, 66)
-		pcall(onToggle, newVal)
+	local function toggle()
+		states[key] = not states[key]
+		local on = states[key]
+		btn.Text = label .. (on and " : ON" or " : OFF")
+		btn.BackgroundColor3 = on and Color3.fromRGB(35, 165, 95) or Color3.fromRGB(55, 55, 70)
+		print("[UI] " .. key .. " -> " .. tostring(on))
+		task.spawn(function()
+			pcall(fn, on)
+		end)
 	end
 
-	button.Activated:Connect(function()
-		applyState(not states[stateKey])
-	end)
-
-	buttonSetters[stateKey] = function()
-		applyState(not states[stateKey])
+	local deb = false
+	local function trigger()
+		if deb then return end
+		deb = true
+		toggle()
+		task.wait(0.15)
+		deb = false
 	end
+
+	btn.MouseButton1Click:Connect(trigger)
+	btn.Activated:Connect(trigger)
+	setters[key] = trigger
 end
 
--- ปุ่ม 1: ไม้คริ 100 / ตีโดนง่าย (F2)
-makeButton("ไม้คริ 100 [F2]", 10, "CritHitbox", function(enabled)
+makeToggle("ไม้คริ 100 [K]", 46, "CritHitbox", function(on)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= player and plr.Character then
 			local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
 			if hrp and hrp:IsA("BasePart") then
-				hrp.Size = enabled and Vector3.new(12, 12, 12) or Vector3.new(2, 2, 1)
-				hrp.Transparency = enabled and 0.75 or 1
+				hrp.Size = on and Vector3.new(12, 12, 12) or Vector3.new(2, 2, 1)
+				hrp.Transparency = on and 0.75 or 1
 				hrp.CanCollide = false
 			end
 		end
 	end
 end)
 
--- ปุ่ม 2: หัวแข็ง ตีไม่ตาย (F3)
-local godLoop
-makeButton("หัวแข็ง ตีไม่ตาย [F3]", 60, "GodMode", function(enabled)
-	if godLoop then
-		godLoop:Disconnect()
-		godLoop = nil
+local godConn
+makeToggle("หัวแข็ง ตีไม่ตาย [L]", 100, "GodMode", function(on)
+	if godConn then
+		godConn:Disconnect()
+		godConn = nil
 	end
-
-	if enabled then
-		godLoop = RunService.Heartbeat:Connect(function()
-			local char = player.Character
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if on then
+		godConn = RunService.Heartbeat:Connect(function()
+			local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
 			if hum then
-				if hum.MaxHealth < 100000 then
-					hum.MaxHealth = 100000
-				end
-				if hum.Health > 0 and hum.Health < hum.MaxHealth then
-					hum.Health = hum.MaxHealth
+				hum.MaxHealth = 100000
+				if hum.Health > 0 and hum.Health < 100000 then
+					hum.Health = 100000
 				end
 			end
 		end)
 	end
 end)
 
--- ปุ่ม 3: สลับล็อก/ปลดล็อกเมาส์ (F1)
-local mouseBtn = Instance.new("TextButton")
-mouseBtn.Size = UDim2.new(0.88, 0, 0, 40)
-mouseBtn.Position = UDim2.new(0.06, 0, 0, 110)
-mouseBtn.BackgroundColor3 = Color3.fromRGB(70, 95, 165)
-mouseBtn.Text = "ปลดล็อกเมาส์: ON [F1]"
-mouseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-mouseBtn.Font = Enum.Font.GothamSemibold
-mouseBtn.TextSize = 13
-mouseBtn.ZIndex = 105
-mouseBtn.Parent = contentFrame
-
-local mouseCorner = Instance.new("UICorner")
-mouseCorner.CornerRadius = UDim.new(0, 8)
-mouseCorner.Parent = mouseBtn
-
-local function toggleMouse()
-	local nextState = not states.FreeMouse
-	setFreeMouse(nextState)
-	mouseBtn.Text = nextState and "ปลดล็อกเมาส์: ON [F1]" or "ล็อกเมาส์เล่น: OFF [F1]"
-	mouseBtn.BackgroundColor3 = nextState and Color3.fromRGB(70, 95, 165) or Color3.fromRGB(60, 60, 72)
-end
-
-mouseBtn.Activated:Connect(toggleMouse)
-
--- คีย์ลัดคีย์บอร์ด
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
-	if gameProcessed then return end
-	if input.KeyCode == Enum.KeyCode.F1 then
-		toggleMouse()
-	elseif input.KeyCode == Enum.KeyCode.F2 and buttonSetters.CritHitbox then
-		buttonSetters.CritHitbox()
-	elseif input.KeyCode == Enum.KeyCode.F3 and buttonSetters.GodMode then
-		buttonSetters.GodMode()
+UserInputService.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.KeyCode == Enum.KeyCode.J then
+		unlockMouse()
+	elseif input.KeyCode == Enum.KeyCode.K and setters.CritHitbox then
+		setters.CritHitbox()
+	elseif input.KeyCode == Enum.KeyCode.L and setters.GodMode then
+		setters.GodMode()
 	end
 end)
