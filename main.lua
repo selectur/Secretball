@@ -1,10 +1,10 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local playerGui = player:WaitForChild("PlayerGui")
 
--- ลบ UI เก่าออกก่อนถ้ามี
 local oldGui = playerGui:FindFirstChild("SaimaiCombatUI")
 if oldGui then
 	oldGui:Destroy()
@@ -13,8 +13,33 @@ end
 local states = {
 	CritHitbox = false,
 	GodMode = false,
+	FreeMouse = true,
 	Minimized = false
 }
+
+-- ฟังก์ชันบังคับเปิด/ปลดล็อกเมาส์
+local function setFreeMouse(enable)
+	states.FreeMouse = enable
+	pcall(function()
+		UserInputService.MouseBehavior = enable and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
+		UserInputService.MouseIconEnabled = enable
+	end)
+end
+
+setFreeMouse(true)
+
+-- รักษาเมาส์ไม่ให้โดนเกมล็อกกลับตอนกำลังเปิดเมนู
+local mouseGuardConn
+mouseGuardConn = RunService.RenderStepped:Connect(function()
+	if states.FreeMouse and not states.Minimized then
+		if UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then
+			UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+		end
+		if not UserInputService.MouseIconEnabled then
+			UserInputService.MouseIconEnabled = true
+		end
+	end
+end)
 
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "SaimaiCombatUI"
@@ -26,8 +51,8 @@ screenGui.Parent = playerGui
 
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
-mainFrame.Size = UDim2.new(0, 250, 0, 165)
-mainFrame.Position = UDim2.new(0.08, 0, 0.35, 0)
+mainFrame.Size = UDim2.new(0, 265, 0, 215)
+mainFrame.Position = UDim2.new(0.08, 0, 0.32, 0)
 mainFrame.BackgroundColor3 = Color3.fromRGB(24, 24, 30)
 mainFrame.BorderSizePixel = 0
 mainFrame.Active = true
@@ -39,7 +64,6 @@ local mainCorner = Instance.new("UICorner")
 mainCorner.CornerRadius = UDim.new(0, 10)
 mainCorner.Parent = mainFrame
 
--- แถบหัวข้อ
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 38)
 topBar.BackgroundColor3 = Color3.fromRGB(38, 38, 48)
@@ -55,15 +79,14 @@ local titleLabel = Instance.new("TextLabel")
 titleLabel.Size = UDim2.new(1, -55, 1, 0)
 titleLabel.Position = UDim2.new(0, 12, 0, 0)
 titleLabel.BackgroundTransparency = 1
-titleLabel.Text = "Saimai Combat UI"
+titleLabel.Text = "Saimai UI (F1 = เมาส์)"
 titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
 titleLabel.TextXAlignment = Enum.TextXAlignment.Left
 titleLabel.Font = Enum.Font.GothamBold
-titleLabel.TextSize = 14
+titleLabel.TextSize = 13
 titleLabel.ZIndex = 102
 titleLabel.Parent = topBar
 
--- ปุ่มย่อ/ขยายเมนู
 local minBtn = Instance.new("TextButton")
 minBtn.Size = UDim2.new(0, 36, 0, 26)
 minBtn.Position = UDim2.new(1, -44, 0.5, -13)
@@ -79,7 +102,6 @@ local minCorner = Instance.new("UICorner")
 minCorner.CornerRadius = UDim.new(0, 6)
 minCorner.Parent = minBtn
 
--- กล่องใส่ปุ่มฟังก์ชัน
 local contentFrame = Instance.new("Frame")
 contentFrame.Name = "Content"
 contentFrame.Size = UDim2.new(1, 0, 1, -38)
@@ -88,16 +110,23 @@ contentFrame.BackgroundTransparency = 1
 contentFrame.ZIndex = 101
 contentFrame.Parent = mainFrame
 
-minBtn.MouseButton1Click:Connect(function()
+minBtn.Activated:Connect(function()
 	states.Minimized = not states.Minimized
 	contentFrame.Visible = not states.Minimized
 	minBtn.Text = states.Minimized and "+" or "-"
-	mainFrame.Size = states.Minimized and UDim2.new(0, 250, 0, 38) or UDim2.new(0, 250, 0, 165)
+	mainFrame.Size = states.Minimized and UDim2.new(0, 265, 0, 38) or UDim2.new(0, 265, 0, 215)
+	if states.Minimized then
+		setFreeMouse(false)
+	else
+		setFreeMouse(true)
+	end
 end)
+
+local buttonSetters = {}
 
 local function makeButton(labelText, yOffset, stateKey, onToggle)
 	local button = Instance.new("TextButton")
-	button.Size = UDim2.new(0.88, 0, 0, 44)
+	button.Size = UDim2.new(0.88, 0, 0, 42)
 	button.Position = UDim2.new(0.06, 0, 0, yOffset)
 	button.BackgroundColor3 = Color3.fromRGB(52, 52, 66)
 	button.Text = labelText .. " : OFF"
@@ -113,22 +142,24 @@ local function makeButton(labelText, yOffset, stateKey, onToggle)
 	btnCorner.CornerRadius = UDim.new(0, 8)
 	btnCorner.Parent = button
 
-	local function refreshVisual()
-		local isOn = states[stateKey]
-		button.Text = labelText .. (isOn and " : ON" or " : OFF")
-		button.BackgroundColor3 = isOn and Color3.fromRGB(40, 160, 95) or Color3.fromRGB(52, 52, 66)
+	local function applyState(newVal)
+		states[stateKey] = newVal
+		button.Text = labelText .. (newVal and " : ON" or " : OFF")
+		button.BackgroundColor3 = newVal and Color3.fromRGB(40, 160, 95) or Color3.fromRGB(52, 52, 66)
+		pcall(onToggle, newVal)
 	end
 
-	-- รองรับทั้งคลิกและแตะบนหน้าจอ
 	button.Activated:Connect(function()
-		states[stateKey] = not states[stateKey]
-		refreshVisual()
-		pcall(onToggle, states[stateKey])
+		applyState(not states[stateKey])
 	end)
+
+	buttonSetters[stateKey] = function()
+		applyState(not states[stateKey])
+	end
 end
 
--- ปุ่ม 1: ไม้คริ 100 / ตีโดนง่าย
-makeButton("ไม้คริ 100 / ตีโดนง่าย", 12, "CritHitbox", function(enabled)
+-- ปุ่ม 1: ไม้คริ 100 / ตีโดนง่าย (F2)
+makeButton("ไม้คริ 100 [F2]", 10, "CritHitbox", function(enabled)
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= player and plr.Character then
 			local hrp = plr.Character:FindFirstChild("HumanoidRootPart")
@@ -141,9 +172,9 @@ makeButton("ไม้คริ 100 / ตีโดนง่าย", 12, "CritHitb
 	end
 end)
 
--- ปุ่ม 2: หัวแข็ง ตีไม่ตาย
+-- ปุ่ม 2: หัวแข็ง ตีไม่ตาย (F3)
 local godLoop
-makeButton("หัวแข็ง ตีไม่ตาย", 66, "GodMode", function(enabled)
+makeButton("หัวแข็ง ตีไม่ตาย [F3]", 60, "GodMode", function(enabled)
 	if godLoop then
 		godLoop:Disconnect()
 		godLoop = nil
@@ -162,5 +193,42 @@ makeButton("หัวแข็ง ตีไม่ตาย", 66, "GodMode", func
 				end
 			end
 		end)
+	end
+end)
+
+-- ปุ่ม 3: สลับล็อก/ปลดล็อกเมาส์ (F1)
+local mouseBtn = Instance.new("TextButton")
+mouseBtn.Size = UDim2.new(0.88, 0, 0, 40)
+mouseBtn.Position = UDim2.new(0.06, 0, 0, 110)
+mouseBtn.BackgroundColor3 = Color3.fromRGB(70, 95, 165)
+mouseBtn.Text = "ปลดล็อกเมาส์: ON [F1]"
+mouseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+mouseBtn.Font = Enum.Font.GothamSemibold
+mouseBtn.TextSize = 13
+mouseBtn.ZIndex = 105
+mouseBtn.Parent = contentFrame
+
+local mouseCorner = Instance.new("UICorner")
+mouseCorner.CornerRadius = UDim.new(0, 8)
+mouseCorner.Parent = mouseBtn
+
+local function toggleMouse()
+	local nextState = not states.FreeMouse
+	setFreeMouse(nextState)
+	mouseBtn.Text = nextState and "ปลดล็อกเมาส์: ON [F1]" or "ล็อกเมาส์เล่น: OFF [F1]"
+	mouseBtn.BackgroundColor3 = nextState and Color3.fromRGB(70, 95, 165) or Color3.fromRGB(60, 60, 72)
+end
+
+mouseBtn.Activated:Connect(toggleMouse)
+
+-- คีย์ลัดคีย์บอร์ด
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+	if gameProcessed then return end
+	if input.KeyCode == Enum.KeyCode.F1 then
+		toggleMouse()
+	elseif input.KeyCode == Enum.KeyCode.F2 and buttonSetters.CritHitbox then
+		buttonSetters.CritHitbox()
+	elseif input.KeyCode == Enum.KeyCode.F3 and buttonSetters.GodMode then
+		buttonSetters.GodMode()
 	end
 end)
