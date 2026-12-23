@@ -25,7 +25,7 @@ local aimTargetMode = "Head" -- "Head", "Neck", "Body"
 local noRecoilEnabled = true
 local noRecoilStrength = 0.90 -- 0.0 - 1.0
 local wallCheck = true
-local teamCheck = true -- ไม่ล็อคทีมตัวเอง
+local teamCheck = false -- เริ่มต้น OFF เพื่อให้โหมด Free For All ล็อคได้ทุกคน
 local smoothness = 0.0 -- 0 = หันเล็งทันทีไม่หน่วงเวลา
 local mouseAssist = false
 local aimTolerance = 120
@@ -50,10 +50,10 @@ local selectedTpPlayerName = "Nearest"
 local fovSize = 240
 local showFov = true
 
-local espPlayer = true -- ESP ทีมตรงข้าม (สีแดง)
-local espTeam = true -- ESP ทีมตัวเอง (สีเขียว)
+local espPlayer = true -- ESP คน (สีแดง)
 local espBot = true -- ESP บอท (สีน้ำเงิน)
 local espName = false
+local espTeamCheck = false
 local espMinimap = true
 local minimapRange = 160
 
@@ -136,46 +136,82 @@ end
 local highlights = {}
 local nameTags = {}
 local minimapDots = {}
+local deadHumanoids = setmetatable({}, { __mode = "k" })
 
-local ENEMY_ESP_COLOR = Color3.fromRGB(255, 50, 50) -- ทีมตรงข้าม = สีแดง
-local TEAM_ESP_COLOR = Color3.fromRGB(60, 230, 120) -- ทีมตัวเอง = สีเขียว
+local PLAYER_ESP_COLOR = Color3.fromRGB(255, 50, 50) -- คน = สีแดง
 local BOT_ESP_COLOR = Color3.fromRGB(45, 145, 255) -- บอท = สีน้ำเงิน
 
+local function isFreeForAllTeam(teamObj)
+	if not teamObj then
+		return true
+	end
+	local lower = string.lower(teamObj.Name)
+	return lower == "neutral"
+		or lower == "ffa"
+		or string.find(lower, "free for all", 1, true) ~= nil
+		or string.find(lower, "solo", 1, true) ~= nil
+end
+
 local function isSameTeam(targetPlayer)
-	if not targetPlayer then
+	if not targetPlayer or targetPlayer == player then
 		return false
 	end
-	if player.Team and targetPlayer.Team then
-		return player.Team == targetPlayer.Team
+	if isFreeForAllTeam(player.Team) or isFreeForAllTeam(targetPlayer.Team) then
+		return false
 	end
-	if player.TeamColor and targetPlayer.TeamColor then
-		return player.TeamColor == targetPlayer.TeamColor
-	end
-	return false
+	return player.Team == targetPlayer.Team
 end
 
 local function isBotEntity(entity)
 	return typeof(entity) == "Instance" and entity:IsA("Model")
 end
 
+local function bindDeathWatcher(humanoid)
+	if not humanoid or deadHumanoids[humanoid] ~= nil then
+		return
+	end
+	deadHumanoids[humanoid] = false
+	pcall(function()
+		humanoid.Died:Connect(function()
+			deadHumanoids[humanoid] = true
+			if currentLockedEntity then
+				local parent = humanoid.Parent
+				if currentLockedEntity == parent then
+					currentLockedEntity = nil
+				elseif typeof(currentLockedEntity) == "Instance" and currentLockedEntity:IsA("Player") and currentLockedEntity.Character == parent then
+					currentLockedEntity = nil
+				end
+			end
+		end)
+	end)
+end
+
 local function isCharacterAlive(character)
-	if not character or not character.Parent then
+	if not character or not character.Parent or not character:IsDescendantOf(workspace) then
 		return false
 	end
 	local humanoid = character:FindFirstChildOfClass("Humanoid")
 	if not humanoid or humanoid.Health <= 0 then
 		return false
 	end
+	bindDeathWatcher(humanoid)
+	if deadHumanoids[humanoid] then
+		return false
+	end
 	local okState, state = pcall(function()
 		return humanoid:GetState()
 	end)
-	if okState and state == Enum.HumanoidStateType.Dead then
+	if okState and (state == Enum.HumanoidStateType.Dead or state == Enum.HumanoidStateType.Physics) then
 		return false
 	end
 	local root = character:FindFirstChild("HumanoidRootPart")
 		or character:FindFirstChild("Torso")
 		or character:FindFirstChild("UpperTorso")
 	if not root or not root:IsA("BasePart") or not root.Parent then
+		return false
+	end
+	local head = character:FindFirstChild("Head")
+	if head and head:IsA("BasePart") and head:FindFirstChild("Neck") == nil and character:FindFirstChild("UpperTorso") == nil and character:FindFirstChild("Torso") == nil then
 		return false
 	end
 	return true
@@ -270,7 +306,7 @@ local function ensureMinimapDot(entityKey)
 			c.Thickness = 1
 			c.NumSides = 16
 			c.Filled = true
-			c.Color = ENEMY_ESP_COLOR
+			c.Color = PLAYER_ESP_COLOR
 			c.Transparency = 1
 			c.Visible = false
 			return c
@@ -1091,7 +1127,7 @@ subTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 subTitleLabel.TextColor3 = THEME.textMuted
 subTitleLabel.Font = Enum.Font.GothamMedium
 subTitleLabel.TextSize = 11
-subTitleLabel.Text = "v3.8  •  [K] TP Behind  |  [L] Kill Loop 1 รอบ"
+subTitleLabel.Text = "v3.9  •  [K] TP Behind  |  [L] Kill Loop 1 รอบ"
 subTitleLabel.Parent = topBar
 
 local closeBtn = Instance.new("TextButton")
@@ -1377,7 +1413,7 @@ infoBox.Font = Enum.Font.Gotham
 infoBox.TextSize = 12
 infoBox.TextWrapped = true
 infoBox.TextXAlignment = Enum.TextXAlignment.Left
-infoBox.Text = "  • [K] TP หลังผู้เล่นที่เลือก/ใกล้สุด   |   [L] Kill Loop 1 รอบแล้วกลับจุดเดิม\n  • ESP: ศัตรู=แดง / ทีมตัวเอง=เขียว / บอท=น้ำเงิน (ไม่ล็อคศพและทีม)\n  • Auto Fire เริ่มต้น OFF  |  Boost FPS ในแท็บ Settings\n  • กด RightShift เพื่อซ่อน/เปิดเมนู"
+infoBox.Text = "  • [K] TP หลังผู้เล่นที่เลือก/ใกล้สุด   |   [L] Kill Loop 1 รอบแล้วกลับจุดเดิม\n  • ESP: คน = สีแดง / บอท = สีน้ำเงิน   |   Team Check เริ่มต้น OFF (FFA)\n  • Auto Fire เริ่มต้น OFF  |  Boost FPS ในแท็บ Settings\n  • กด RightShift เพื่อซ่อน/เปิดเมนู"
 infoBox.Parent = mainPage
 
 local infoCorner = Instance.new("UICorner")
@@ -1681,11 +1717,8 @@ addStepControl(visualPage, "FOV Size (1-1000)", fovSize, 15, 1, 1000, function(v
 	fovSize = v
 	syncShowFovVisuals()
 end)
-addToggle(visualPage, "ESP Enemy (Red)", espPlayer, function(v)
+addToggle(visualPage, "ESP Player (Red)", espPlayer, function(v)
 	espPlayer = v
-end)
-addToggle(visualPage, "ESP Team (Green)", espTeam, function(v)
-	espTeam = v
 end)
 addToggle(visualPage, "ESP Bot (Blue)", espBot, function(v)
 	espBot = v
@@ -1698,6 +1731,9 @@ addToggle(visualPage, "ESP Minimap Dots", espMinimap, function(v)
 end)
 addStepControl(visualPage, "Minimap Range", minimapRange, 20, 40, 400, function(v)
 	minimapRange = v
+end)
+addToggle(visualPage, "ESP Team Check", espTeamCheck, function(v)
+	espTeamCheck = v
 end)
 
 -- เนื้อหาแท็บ Movement
@@ -1906,36 +1942,33 @@ RunService.RenderStepped:Connect(function()
 	flatLook = flatLook.Unit
 	local flatRight = Vector3.new(-flatLook.Z, 0, flatLook.X).Unit
 
-	-- แยก ESP ทีมตรงข้าม (แดง) / ทีมตัวเอง (เขียว) / บอท (น้ำเงิน)
+	-- แยก ESP คน (สีแดง) กับ บอท (สีน้ำเงิน)
 	local espEntries = {}
 	for _, targetPlayer in ipairs(Players:GetPlayers()) do
 		if targetPlayer ~= player then
-			local sameTeam = isSameTeam(targetPlayer)
+			local sameTeam = espTeamCheck and isSameTeam(targetPlayer)
 			local character = targetPlayer.Character
 			local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-			local isAlive = isCharacterAlive(character)
-			local allowEsp = sameTeam and espTeam or ((not sameTeam) and espPlayer)
+			local isValidESP = (not sameTeam) and isCharacterAlive(character)
 			table.insert(espEntries, {
 				key = targetPlayer,
 				isBot = false,
-				sameTeam = sameTeam,
 				tagName = targetPlayer.Name,
-				displayName = sameTeam and ("[TEAM] " .. targetPlayer.DisplayName) or targetPlayer.DisplayName,
+				displayName = targetPlayer.DisplayName,
 				character = character,
 				humanoid = humanoid,
-				isValidESP = allowEsp and isAlive,
-				baseColor = sameTeam and TEAM_ESP_COLOR or ENEMY_ESP_COLOR,
+				isValidESP = isValidESP,
+				baseColor = PLAYER_ESP_COLOR,
 			})
 		end
 	end
 
 	for _, botModel in ipairs(getActiveBotModels()) do
 		local humanoid = botModel:FindFirstChildOfClass("Humanoid")
-		local isValidESP = espBot and isCharacterAlive(botModel)
+		local isValidESP = isCharacterAlive(botModel)
 		table.insert(espEntries, {
 			key = botModel,
 			isBot = true,
-			sameTeam = false,
 			tagName = botModel.Name,
 			displayName = "[BOT] " .. botModel.Name,
 			character = botModel,
@@ -1953,8 +1986,9 @@ RunService.RenderStepped:Connect(function()
 		local head = character and character:FindFirstChild("Head")
 		local root = character and (character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Torso") or character:FindFirstChild("UpperTorso"))
 		local isValidESP = entry.isValidESP
+		local allowBodyESP = entry.isBot and espBot or ((not entry.isBot) and espPlayer)
 
-		if isValidESP then
+		if allowBodyESP and isValidESP then
 			local hl = ensureHighlight(entry.key, entry.tagName, character)
 			if hl then
 				pcall(function()
@@ -1975,7 +2009,7 @@ RunService.RenderStepped:Connect(function()
 
 		local tag = ensureNameTag(entry.key)
 		if tag then
-			if espName and isValidESP and (head or root) then
+			if espName and allowBodyESP and isValidESP and (head or root) then
 				local anchorPart = head or root
 				local worldPos = anchorPart.Position + Vector3.new(0, 2.2, 0)
 				local screenPos, tagOnScreen = camera:WorldToViewportPoint(worldPos)
@@ -2000,7 +2034,7 @@ RunService.RenderStepped:Connect(function()
 
 		local dot = ensureMinimapDot(entry.key)
 		if dot then
-			if showRadarNow and isValidESP and root then
+			if showRadarNow and allowBodyESP and isValidESP and root then
 				local delta = root.Position - myRoot.Position
 				local flatDelta = Vector3.new(delta.X, 0, delta.Z)
 				local forwardDist = flatDelta:Dot(flatLook)
