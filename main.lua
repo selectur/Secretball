@@ -18,20 +18,20 @@ local Lighting = game:GetService("Lighting")
 local player = Players.LocalPlayer
 local mouse = player:GetMouse()
 
--- สถานะฟีเจอร์ (อิมและการยิงแบบไฟล์ต้นฉบับ + แก้จังหวะคลิกให้เสถียร)
+-- สถานะฟีเจอร์
 local aimLock = true
-local botLockEnabled = true -- ล็อคบอท / NPC ศัตรู
+local botLockEnabled = true
 local aimTargetMode = "Head" -- "Head", "Neck", "Body"
 local noRecoilEnabled = true
-local noRecoilStrength = 0.90 -- 0.0 - 1.0
+local noRecoilStrength = 0.90
 local wallCheck = true
 local teamCheck = false -- เริ่มต้น OFF เพื่อให้โหมด Free For All ล็อคได้ทุกคน
-local smoothness = 0.0 -- 0 = หันเล็งทันทีไม่หน่วงเวลา
+local smoothness = 0.0
 local mouseAssist = false
 local aimTolerance = 120
 
-local autoFireInFOV = false -- ค่าเริ่มต้น OFF
-local autoFireBot = true -- ยิงบอทอัตโนมัติ (ทำงานร่วมกับ Auto Fire)
+local autoFireInFOV = false
+local autoFireBot = true
 local holdFireMode = false
 local fireRate = 18
 local lastShotTime = 0
@@ -50,8 +50,8 @@ local selectedTpPlayerName = "Nearest"
 local fovSize = 240
 local showFov = true
 
-local espPlayer = true -- ESP คน (สีแดง)
-local espBot = true -- ESP บอท (สีน้ำเงิน)
+local espPlayer = true
+local espBot = true
 local espName = false
 local espTeamCheck = false
 local espMinimap = true
@@ -81,13 +81,13 @@ local fpsBackup = {
 local serverHopping = false
 local lastHopAttempt = 0
 
-local currentLockedEntity = nil -- เก็บได้ทั้ง Player และ Model บอท
+local currentLockedEntity = nil
 
 local refreshAimPartButtons
 local refreshTpTargetLabel
 local syncShowFovVisuals
 
--- Drawing FOV Circle & Minimap Radar (ถ้า Executor รองรับ)
+-- Drawing FOV Circle & Minimap Radar
 local fovCircle
 local minimapBg
 local minimapRing
@@ -137,9 +137,10 @@ local highlights = {}
 local nameTags = {}
 local minimapDots = {}
 local deadHumanoids = setmetatable({}, { __mode = "k" })
+local watchedCharacters = setmetatable({}, { __mode = "k" })
 
-local PLAYER_ESP_COLOR = Color3.fromRGB(255, 50, 50) -- คน = สีแดง
-local BOT_ESP_COLOR = Color3.fromRGB(45, 145, 255) -- บอท = สีน้ำเงิน
+local PLAYER_ESP_COLOR = Color3.fromRGB(255, 50, 50)
+local BOT_ESP_COLOR = Color3.fromRGB(45, 145, 255)
 
 local function isFreeForAllTeam(teamObj)
 	if not teamObj then
@@ -166,54 +167,110 @@ local function isBotEntity(entity)
 	return typeof(entity) == "Instance" and entity:IsA("Model")
 end
 
-local function bindDeathWatcher(humanoid)
-	if not humanoid or deadHumanoids[humanoid] ~= nil then
+local function clearLockedIfMatches(character)
+	if not currentLockedEntity or not character then
 		return
 	end
-	deadHumanoids[humanoid] = false
-	pcall(function()
-		humanoid.Died:Connect(function()
-			deadHumanoids[humanoid] = true
-			if currentLockedEntity then
-				local parent = humanoid.Parent
-				if currentLockedEntity == parent then
-					currentLockedEntity = nil
-				elseif typeof(currentLockedEntity) == "Instance" and currentLockedEntity:IsA("Player") and currentLockedEntity.Character == parent then
-					currentLockedEntity = nil
-				end
-			end
+	if currentLockedEntity == character then
+		currentLockedEntity = nil
+	elseif typeof(currentLockedEntity) == "Instance"
+		and currentLockedEntity:IsA("Player")
+		and currentLockedEntity.Character == character
+	then
+		currentLockedEntity = nil
+	end
+end
+
+local function bindDeathWatcher(character, humanoid)
+	if humanoid and deadHumanoids[humanoid] == nil then
+		deadHumanoids[humanoid] = false
+		pcall(function()
+			humanoid.Died:Connect(function()
+				deadHumanoids[humanoid] = true
+				clearLockedIfMatches(character)
+			end)
 		end)
-	end)
+	end
+
+	if character and not watchedCharacters[character] then
+		watchedCharacters[character] = true
+		pcall(function()
+			character.AncestryChanged:Connect(function(_, parent)
+				if not parent or not character:IsDescendantOf(workspace) then
+					clearLockedIfMatches(character)
+				end
+			end)
+			character.DescendantRemoving:Connect(function(desc)
+				if desc.Name == "HumanoidRootPart" or desc:IsA("Humanoid") then
+					clearLockedIfMatches(character)
+				end
+			end)
+		end)
+	end
+end
+
+local function isCorpseName(name)
+	local lower = string.lower(tostring(name or ""))
+	return string.find(lower, "corpse", 1, true) ~= nil
+		or string.find(lower, "ragdoll", 1, true) ~= nil
+		or string.find(lower, "deadbody", 1, true) ~= nil
+		or string.find(lower, "grave", 1, true) ~= nil
 end
 
 local function isCharacterAlive(character)
 	if not character or not character.Parent or not character:IsDescendantOf(workspace) then
 		return false
 	end
-	local humanoid = character:FindFirstChildOfClass("Humanoid")
-	if not humanoid or humanoid.Health <= 0 then
+	if isCorpseName(character.Name) or (character.Parent and isCorpseName(character.Parent.Name)) then
 		return false
 	end
-	bindDeathWatcher(humanoid)
+
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not humanoid or humanoid.Health <= 0.5 then
+		return false
+	end
+	bindDeathWatcher(character, humanoid)
 	if deadHumanoids[humanoid] then
 		return false
 	end
+
 	local okState, state = pcall(function()
 		return humanoid:GetState()
 	end)
-	if okState and (state == Enum.HumanoidStateType.Dead or state == Enum.HumanoidStateType.Physics) then
+	if okState and (
+		state == Enum.HumanoidStateType.Dead
+		or state == Enum.HumanoidStateType.Physics
+		or state == Enum.HumanoidStateType.FallingDown
+	) then
 		return false
 	end
+
 	local root = character:FindFirstChild("HumanoidRootPart")
 		or character:FindFirstChild("Torso")
 		or character:FindFirstChild("UpperTorso")
 	if not root or not root:IsA("BasePart") or not root.Parent then
 		return false
 	end
+
 	local head = character:FindFirstChild("Head")
-	if head and head:IsA("BasePart") and head:FindFirstChild("Neck") == nil and character:FindFirstChild("UpperTorso") == nil and character:FindFirstChild("Torso") == nil then
+	if head and head:IsA("BasePart") then
+		local hasNeck = head:FindFirstChild("Neck") ~= nil
+		local hasBody = (character:FindFirstChild("UpperTorso") ~= nil) or (character:FindFirstChild("Torso") ~= nil)
+		if not hasNeck and not hasBody then
+			return false
+		end
+	end
+
+	local okRig, rigAlive = pcall(function()
+		if humanoid.RigType == Enum.HumanoidRigType.R6 then
+			return character:FindFirstChild("Torso") ~= nil
+		end
+		return character:FindFirstChild("UpperTorso") ~= nil or character:FindFirstChild("LowerTorso") ~= nil
+	end)
+	if okRig and not rigAlive then
 		return false
 	end
+
 	return true
 end
 
@@ -517,7 +574,6 @@ local function hopServerNow()
 	end)
 end
 
--- คืนค่าตำแหน่งจุดเล็ง (Position) และชิ้นส่วนอ้างอิง (BasePart) ตามโหมด Head / Neck / Body
 local function getTargetAimPoint(character, mode)
 	if not character then
 		return nil, nil
@@ -610,7 +666,6 @@ local function isTargetVisible(targetCharacter, aimPos, refPart)
 	return false
 end
 
--- ตรวจสอบความถูกต้องของเป้าหมาย (ไม่ล็อคศพ และรองรับทั้งผู้เล่นจริงและบอท/NPC)
 local function isValidTargetCharacter(character, isBot, maxRadius, ignoreFovAndWall)
 	if not character or character == player.Character then
 		return nil, nil, math.huge
@@ -619,6 +674,7 @@ local function isValidTargetCharacter(character, isBot, maxRadius, ignoreFovAndW
 		return nil, nil, math.huge
 	end
 	if not isCharacterAlive(character) then
+		clearLockedIfMatches(character)
 		return nil, nil, math.huge
 	end
 
@@ -674,13 +730,12 @@ local function isValidTargetPlayer(targetPlayer, maxRadius, ignoreFovAndWall)
 	return isValidTargetCharacter(targetPlayer.Character, false, maxRadius, ignoreFovAndWall)
 end
 
--- รวบรวมรายชื่อบอท / NPC ใน Workspace ที่ไม่ใช่ผู้เล่นจริงและยังไม่ตาย
 local function getActiveBotModels()
 	local bots = {}
 	local seen = {}
 
 	for _, desc in ipairs(workspace:GetDescendants()) do
-		if desc:IsA("Humanoid") and desc.Health > 0 then
+		if desc:IsA("Humanoid") and desc.Health > 0.5 then
 			local model = desc.Parent
 			if model and model:IsA("Model") and model ~= player.Character and not seen[model] then
 				local ownerPlr = Players:GetPlayerFromCharacter(model)
@@ -723,7 +778,7 @@ local function resolveTargetPoint()
 		elseif typeof(currentLockedEntity) == "Instance" and currentLockedEntity:IsA("Player") and teamCheck and isSameTeam(currentLockedEntity) then
 			currentLockedEntity = nil
 		else
-			local stickyPos, stickyPart = isEntityStillValid(currentLockedEntity, fovSize * 1.35, false)
+			local stickyPos, stickyPart = isEntityStillValid(currentLockedEntity, fovSize * 1.2, false)
 			if stickyPos then
 				return stickyPos, stickyPart, currentLockedEntity
 			else
@@ -925,7 +980,6 @@ local function teleportBehindAndFire(targetEntity, aimPos)
 	end)
 end
 
--- ลูปเก็บศัตรู 1 รอบต่อการกด แล้วกลับจุดเริ่มต้นเดิม
 local function triggerTpKillAllOnce()
 	if tpKillAllRunning then
 		return
@@ -994,7 +1048,7 @@ local function triggerTpKillAllOnce()
 	end)
 end
 
--- สีธีม UI ที่สะอาดตา โทนเข้มสบายตา + Accent เขียวมิ้นต์
+-- สีธีม UI
 local THEME = {
 	bgMain = Color3.fromRGB(16, 18, 24),
 	bgPanel = Color3.fromRGB(22, 25, 33),
@@ -1021,7 +1075,6 @@ local function addStroke(instance, color, thickness, transparency)
 	return stroke
 end
 
--- สร้าง ScreenGui หลัก
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "SecretHubNativeUI"
 screenGui.ResetOnSpawn = false
@@ -1035,7 +1088,6 @@ if not parentOk or not screenGui.Parent then
 end
 _G.SECRET_HUB_GUI = screenGui
 
--- วงกลม FOV สำรองแบบ GUI (กรณี Executor ไม่รองรับ Drawing)
 local fallbackFovFrame = Instance.new("Frame")
 fallbackFovFrame.Name = "FallbackFovCircle"
 fallbackFovFrame.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -1047,7 +1099,6 @@ fallbackFovFrame.Parent = screenGui
 Instance.new("UICorner", fallbackFovFrame).CornerRadius = UDim.new(1, 0)
 local fallbackFovStroke = addStroke(fallbackFovFrame, THEME.accent, 2, 0.15)
 
--- ปุ่มเปิด/ปิดหน้าต่างลอย
 local openBtn = Instance.new("TextButton")
 openBtn.Name = "OpenToggleButton"
 openBtn.Size = UDim2.new(0, 122, 0, 36)
@@ -1065,7 +1116,6 @@ openCorner.CornerRadius = UDim.new(0, 9)
 openCorner.Parent = openBtn
 addStroke(openBtn, THEME.accent, 1, 0.45)
 
--- กรอบหน้าต่างหลัก
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
 mainFrame.Size = UDim2.new(0, 500, 0, 345)
@@ -1081,7 +1131,6 @@ mainCorner.CornerRadius = UDim.new(0, 12)
 mainCorner.Parent = mainFrame
 addStroke(mainFrame, THEME.border, 1.2, 0.2)
 
--- แถบหัวข้อ
 local topBar = Instance.new("Frame")
 topBar.Size = UDim2.new(1, 0, 0, 42)
 topBar.BackgroundColor3 = THEME.bgTop
@@ -1127,7 +1176,7 @@ subTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 subTitleLabel.TextColor3 = THEME.textMuted
 subTitleLabel.Font = Enum.Font.GothamMedium
 subTitleLabel.TextSize = 11
-subTitleLabel.Text = "v3.9  •  [K] TP Behind  |  [L] Kill Loop 1 รอบ"
+subTitleLabel.Text = "v3.10  •  [K] TP Behind  |  [L] Kill Loop 1 รอบ"
 subTitleLabel.Parent = topBar
 
 local closeBtn = Instance.new("TextButton")
@@ -1170,7 +1219,6 @@ UIS.InputBegan:Connect(function(input, processed)
 	end
 end)
 
--- แถบแท็บซ้าย
 local tabList = Instance.new("Frame")
 tabList.Size = UDim2.new(0, 124, 1, -54)
 tabList.Position = UDim2.new(0, 10, 0, 48)
@@ -1193,7 +1241,6 @@ tabPad.PaddingLeft = UDim.new(0, 8)
 tabPad.PaddingRight = UDim.new(0, 8)
 tabPad.Parent = tabList
 
--- พื้นที่เนื้อหาขวา
 local contentHolder = Instance.new("Frame")
 contentHolder.Size = UDim2.new(1, -148, 1, -54)
 contentHolder.Position = UDim2.new(0, 140, 0, 48)
@@ -1390,20 +1437,17 @@ local function addStepControl(parent, labelText, initialVal, stepVal, minVal, ma
 	end)
 end
 
--- สร้างหน้าแต่ละแท็บ
 local mainPage = createPage("Main")
 local combatPage = createPage("Combat")
 local visualPage = createPage("Visual")
 local movePage = createPage("Movement")
 local settingsPage = createPage("Settings")
 
--- เปิดหน้า Main เป็นค่าเริ่มต้น
 mainPage.Visible = true
 tabButtons["Main"].BackgroundColor3 = THEME.accent
 tabButtons["Main"].TextColor3 = THEME.accentText
 tabButtons["Main"].Font = Enum.Font.GothamBold
 
--- เนื้อหาแท็บ Main
 addSectionHeader(mainPage, "Overview")
 local infoBox = Instance.new("TextLabel")
 infoBox.Size = UDim2.new(1, 0, 0, 96)
@@ -1413,7 +1457,7 @@ infoBox.Font = Enum.Font.Gotham
 infoBox.TextSize = 12
 infoBox.TextWrapped = true
 infoBox.TextXAlignment = Enum.TextXAlignment.Left
-infoBox.Text = "  • [K] TP หลังผู้เล่นที่เลือก/ใกล้สุด   |   [L] Kill Loop 1 รอบแล้วกลับจุดเดิม\n  • ESP: คน = สีแดง / บอท = สีน้ำเงิน   |   Team Check เริ่มต้น OFF (FFA)\n  • Auto Fire เริ่มต้น OFF  |  Boost FPS ในแท็บ Settings\n  • กด RightShift เพื่อซ่อน/เปิดเมนู"
+infoBox.Text = "  • [K] TP หลังผู้เล่นที่เลือก/ใกล้สุด   |   [L] Kill Loop 1 รอบแล้วกลับจุดเดิม\n  • ESP: คน = สีแดง / บอท = สีน้ำเงิน   |   Team Check เริ่มต้น OFF (FFA)\n  • กรองศพเข้มขึ้น (ตัด Ragdoll/Corpse/ไร้ Rig)   |   Boost FPS ใน Settings\n  • กด RightShift เพื่อซ่อน/เปิดเมนู"
 infoBox.Parent = mainPage
 
 local infoCorner = Instance.new("UICorner")
@@ -1421,7 +1465,6 @@ infoCorner.CornerRadius = UDim.new(0, 8)
 infoCorner.Parent = infoBox
 addStroke(infoBox, THEME.border, 1, 0.55)
 
--- เนื้อหาแท็บ Combat
 addSectionHeader(combatPage, "Aim & Firing")
 addToggle(combatPage, "Aimlock", aimLock, function(v)
 	aimLock = v
@@ -1695,7 +1738,6 @@ addStepControl(combatPage, "TP Loop Delay (x0.05s)", math.floor(tpKillDelay * 20
 	tpKillDelay = v * 0.05
 end)
 
--- เนื้อหาแท็บ Visual
 addSectionHeader(visualPage, "FOV & ESP")
 local _, fShowFovVisual = addToggle(visualPage, "Show FOV", showFov, function(v)
 	setShowFovState(v)
@@ -1736,7 +1778,6 @@ addToggle(visualPage, "ESP Team Check", espTeamCheck, function(v)
 	espTeamCheck = v
 end)
 
--- เนื้อหาแท็บ Movement
 addSectionHeader(movePage, "Character Movement")
 addToggle(movePage, "God / Anti-Down", godModeEnabled, function(v)
 	godModeEnabled = v
@@ -1789,7 +1830,6 @@ addToggle(movePage, "Noclip", noclip, function(v)
 	wasNoclip = noclip
 end)
 
--- เนื้อหาแท็บ Settings
 addSectionHeader(settingsPage, "Performance & Server")
 addToggle(settingsPage, "Boost FPS", boostFpsEnabled, function(v)
 	setBoostFps(v)
@@ -1942,7 +1982,6 @@ RunService.RenderStepped:Connect(function()
 	flatLook = flatLook.Unit
 	local flatRight = Vector3.new(-flatLook.Z, 0, flatLook.X).Unit
 
-	-- แยก ESP คน (สีแดง) กับ บอท (สีน้ำเงิน)
 	local espEntries = {}
 	for _, targetPlayer in ipairs(Players:GetPlayers()) do
 		if targetPlayer ~= player then
