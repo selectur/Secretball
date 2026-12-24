@@ -25,7 +25,7 @@ local aimTargetMode = "Head" -- "Head", "Neck", "Body"
 local noRecoilEnabled = true
 local noRecoilStrength = 0.90
 local wallCheck = true
-local teamCheck = false -- เริ่มต้น OFF เพื่อให้โหมด Free For All ล็อคได้ทุกคน
+local teamCheck = true -- ค่าเริ่มต้น ON: กันเพื่อนในโหมดทีม และล็อคทุกคนอัตโนมัติในโหมด FFA
 local smoothness = 0.0
 local mouseAssist = false
 local aimTolerance = 120
@@ -153,6 +153,16 @@ local function isFreeForAllTeam(teamObj)
 		or string.find(lower, "solo", 1, true) ~= nil
 end
 
+local function getMyTeamTag()
+	if player.Team then
+		return string.lower(player.Team.Name)
+	end
+	if player.TeamColor then
+		return string.lower(tostring(player.TeamColor))
+	end
+	return ""
+end
+
 local function isSameTeam(targetPlayer)
 	if not targetPlayer or targetPlayer == player then
 		return false
@@ -160,7 +170,58 @@ local function isSameTeam(targetPlayer)
 	if isFreeForAllTeam(player.Team) or isFreeForAllTeam(targetPlayer.Team) then
 		return false
 	end
-	return player.Team == targetPlayer.Team
+	if player.Team and targetPlayer.Team then
+		return player.Team == targetPlayer.Team
+	end
+	if player.TeamColor and targetPlayer.TeamColor then
+		return player.TeamColor == targetPlayer.TeamColor
+	end
+	return false
+end
+
+local function isSameTeamModel(model)
+	if not model or not player.Character then
+		return false
+	end
+	if isFreeForAllTeam(player.Team) then
+		return false
+	end
+
+	-- 1) เทียบ Attribute / ValueBase ชื่อ Team
+	local myAttrTeam = player:GetAttribute("Team") or player.Character:GetAttribute("Team")
+	local modelAttrTeam = model:GetAttribute("Team")
+	if myAttrTeam ~= nil and modelAttrTeam ~= nil then
+		return tostring(myAttrTeam) == tostring(modelAttrTeam)
+	end
+
+	local myTeamVal = player:FindFirstChild("Team") or player.Character:FindFirstChild("Team")
+	local modelTeamVal = model:FindFirstChild("Team")
+	if myTeamVal and modelTeamVal and myTeamVal:IsA("ValueBase") and modelTeamVal:IsA("ValueBase") then
+		return tostring(myTeamVal.Value) == tostring(modelTeamVal.Value)
+	end
+
+	-- 2) เทียบ TeamColor จาก Attribute
+	local myTeamName = getMyTeamTag()
+	if myTeamName ~= "" then
+		local modelColor = model:GetAttribute("TeamColor")
+		if modelColor ~= nil and string.lower(tostring(modelColor)) == myTeamName then
+			return true
+		end
+	end
+
+	-- 3) ตรวจจับสัญลักษณ์ทีมสีฟ้าเหนือหัวเมื่ออยู่ทีมสีน้ำเงิน
+	if player.Team and string.find(string.lower(player.Team.Name), "blue", 1, true) then
+		for _, desc in ipairs(model:GetDescendants()) do
+			if desc:IsA("ImageLabel") or desc:IsA("Frame") then
+				local c = desc:IsA("ImageLabel") and desc.ImageColor3 or desc.BackgroundColor3
+				if c.B > 0.65 and c.R < 0.35 then
+					return true
+				end
+			end
+		end
+	end
+
+	return false
 end
 
 local function isBotEntity(entity)
@@ -673,6 +734,10 @@ local function isValidTargetCharacter(character, isBot, maxRadius, ignoreFovAndW
 	if isBot and not botLockEnabled and not (autoFireInFOV and autoFireBot) then
 		return nil, nil, math.huge
 	end
+	if isBot and teamCheck and isSameTeamModel(character) then
+		clearLockedIfMatches(character)
+		return nil, nil, math.huge
+	end
 	if not isCharacterAlive(character) then
 		clearLockedIfMatches(character)
 		return nil, nil, math.huge
@@ -745,6 +810,7 @@ local function getActiveBotModels()
 						or string.find(lowerName, "ally", 1, true)
 						or string.find(lowerName, "shop", 1, true)
 						or string.find(lowerName, "vendor", 1, true)
+						or (teamCheck and isSameTeamModel(model))
 					if not isFriendlyNpc then
 						seen[model] = true
 						table.insert(bots, model)
@@ -1176,7 +1242,7 @@ subTitleLabel.TextXAlignment = Enum.TextXAlignment.Left
 subTitleLabel.TextColor3 = THEME.textMuted
 subTitleLabel.Font = Enum.Font.GothamMedium
 subTitleLabel.TextSize = 11
-subTitleLabel.Text = "v3.10  •  [K] TP Behind  |  [L] Kill Loop 1 รอบ"
+subTitleLabel.Text = "v3.11  •  [K] TP Behind  |  [L] Kill Loop 1 รอบ"
 subTitleLabel.Parent = topBar
 
 local closeBtn = Instance.new("TextButton")
@@ -1457,7 +1523,7 @@ infoBox.Font = Enum.Font.Gotham
 infoBox.TextSize = 12
 infoBox.TextWrapped = true
 infoBox.TextXAlignment = Enum.TextXAlignment.Left
-infoBox.Text = "  • [K] TP หลังผู้เล่นที่เลือก/ใกล้สุด   |   [L] Kill Loop 1 รอบแล้วกลับจุดเดิม\n  • ESP: คน = สีแดง / บอท = สีน้ำเงิน   |   Team Check เริ่มต้น OFF (FFA)\n  • กรองศพเข้มขึ้น (ตัด Ragdoll/Corpse/ไร้ Rig)   |   Boost FPS ใน Settings\n  • กด RightShift เพื่อซ่อน/เปิดเมนู"
+infoBox.Text = "  • [K] TP หลังผู้เล่นที่เลือก/ใกล้สุด   |   [L] Kill Loop 1 รอบแล้วกลับจุดเดิม\n  • ESP: คน = สีแดง / บอท = สีน้ำเงิน   |   Team Check เริ่มต้น ON (ข้าม FFA)\n  • กรองศพและบอทเพื่อนร่วมทีม   |   Boost FPS ใน Settings\n  • กด RightShift เพื่อซ่อน/เปิดเมนู"
 infoBox.Parent = mainPage
 
 local infoCorner = Instance.new("UICorner")
